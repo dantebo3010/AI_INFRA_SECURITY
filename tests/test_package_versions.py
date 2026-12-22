@@ -84,3 +84,29 @@ def test_the_highest_of_several_versions_is_the_package_managers_own():
     assert pv.highest(["1.36.1-r16", "1.36.1-r17", "1.36.1-r19", "1.36.1-r21"], "apk") == "1.36.1-r21"
     with pytest.raises(KeyError):
         pv.highest(["1.0"], "pacman")
+
+
+@pytest.mark.skipif(not shutil.which("apk"), reason="apk is not installed")
+def test_apk_itself_agrees_when_it_is_installed():
+    def apk_verdict(a, b):
+        return subprocess.run(
+            ["apk", "version", "-t", a, b], capture_output=True, text=True, timeout=30
+        )
+
+    probe = apk_verdict("1.0", "1.0")
+    if probe.returncode != 0 or probe.stdout.strip() != "=":
+        pytest.skip("this apk does not expose version -t")  # an apk that is not Alpine's
+    pairs = [
+        ("1.0_alpha", "1.0_beta", -1),
+        ("1.0_rc1", "1.0", -1),
+        ("1.0", "1.0_p1", -1),
+        ("1.0-r2", "1.0-r10", -1),
+        ("1.0", "1.0", 0),
+        ("1.10", "1.9", 1),
+        ("2.0", "1.9.9", 1),
+        ("1.0_p1", "1.0", 1),
+    ]
+    for a, b, verdict in pairs:
+        out = apk_verdict(a, b)
+        assert out.returncode == 0, (a, b, out.stderr)
+        assert {"<": -1, "=": 0, ">": 1}[out.stdout.strip()] == verdict == pv.apk_compare(a, b), (a, b)
